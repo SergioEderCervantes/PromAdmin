@@ -1,7 +1,17 @@
-from django.contrib import admin 
+from django import forms
+from django.conf import settings
+from django.contrib import admin, messages
+from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.contrib.auth.models import User
+from django.core.exceptions import PermissionDenied
 from django.db.models import Sum
+from django.db.models.functions import Coalesce
+from django.http import JsonResponse
+from django.urls import path
+from django.utils.decorators import method_decorator
 from django.utils.html import format_html 
-from tickets.models import Alumno, Pago
+from django.views.decorators.http import require_POST
+from tickets.models import Alumno, Pago, Perfil
 from unfold.admin import ModelAdmin, TabularInline 
 
 def get_image_html(image_url):
@@ -109,3 +119,90 @@ class PagoAdmin(ModelAdmin):
         return "No Imagen"
     
     comprobante_preview.short_description = "Comprobante"
+
+    # Registro rápido de pagos: el modal de templates/admin/tickets/pago/_pago_rapido.html
+    # usa estas dos vistas en lugar del formulario estándar de alta.
+    def get_urls(self):
+        rapido = [
+            path('rapido/alumnos/', self.admin_site.admin_view(self.pago_rapido_alumnos), name='tickets_pago_rapido_alumnos'),
+            path('rapido/', self.admin_site.admin_view(self.pago_rapido), name='tickets_pago_rapido'),
+        ]
+        return rapido + super().get_urls()
+
+    def pago_rapido_alumnos(self, request):
+        if not self.has_add_permission(request):
+            raise PermissionDenied
+        estados = dict(Alumno.ESTADOS)
+        alumnos = (
+            Alumno.objects.annotate(pagados=Coalesce(Sum('pagos__cantidad_boletos'), 0))
+            .order_by('nombre')
+            .values('id', 'nombre', 'invitados_min', 'invitados_max', 'estado', 'pagados')
+        )
+        return JsonResponse({'alumnos': [
+            {
+                'id': a['id'],
+                'nombre': a['nombre'],
+                'min': a['invitados_min'],
+                'max': a['invitados_max'],
+                'pagados': a['pagados'],
+                'estado': a['estado'],
+                'estado_label': estados.get(a['estado'], a['estado']),
+            }
+            for a in alumnos
+        ]})
+
+    @method_decorator(require_POST)
+    def pago_rapido(self, request):
+        if not self.has_add_permission(request):
+            raise PermissionDenied
+        form = PagoRapidoForm(request.POST, request.FILES)
+        if not form.is_valid():
+            return JsonResponse({'errors': {campo: [str(e) for e in errores] for campo, errores in form.errors.items()}}, status=400)
+        pago = form.save()
+        self.log_addition(request, pago, [{'added': {}}])
+        n = pago.cantidad_boletos
+        messages.success(request, f'Pago de {n} boleto{"s" if n != 1 else ""} registrado para {pago.alumno.nombre}.')
+        return JsonResponse({'ok': True})
+
+
+class PagoRapidoForm(forms.ModelForm):
+    class Meta:
+        model = Pago
+        fields = ('alumno', 'cantidad_boletos', 'comprobante')
+
+    def clean_cantidad_boletos(self):
+        cantidad = self.cleaned_data['cantidad_boletos']
+        if cantidad < 1:
+            raise forms.ValidationError('Debe ser al menos 1 boleto.')
+        return cantidad
+
+    def clean_comprobante(self):
+        comprobante = self.cleaned_data['comprobante']
+        if not getattr(comprobante, 'content_type', '').startswith('image/'):
+            raise forms.ValidationError('El comprobante debe ser una imagen.')
+        return comprobante
+
+
+class UsuarioCreacionForm(forms.ModelForm):
+    class Meta:
+        model = User
+        fields = ('username', 'first_name', 'last_name', 'groups')
+
+
+admin.site.unregister(User)
+
+@admin.register(User)
+class UserAdmin(BaseUserAdmin, ModelAdmin):
+    add_form = UsuarioCreacionForm
+    add_fieldsets = (
+        (None, {'fields': ('username', 'first_name', 'last_name', 'groups')}),
+    )
+    list_display = ('username', 'first_name', 'last_name', 'is_staff')
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.is_staff = True
+            obj.set_password(settings.DEFAULT_PASSWORD)
+        super().save_model(request, obj, form, change)
+        if not change:
+            Perfil.objects.update_or_create(user=obj, defaults={'debe_cambiar_password': True})

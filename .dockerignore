@@ -16,3 +16,7 @@ htmlcov/
 .coverage
 db.sqlite3.bak*
 *.bak*
+*~
+*.xlsx
+conteo_boletos.txt
+comparacion_alumnos.md

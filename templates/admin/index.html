@@ -11,53 +11,97 @@
 {% block content %}
 <div class="flex flex-col gap-6 mb-6">
 
-    {% if kpi %}
-        <div class="grid gap-6 grid-cols-1 md:grid-cols-2 xl:grid-cols-4">
-            {% for item in kpi %}
-                {% component "unfold/components/card.html" with title=item.title icon=item.icon footer=item.footer %}
-                    <div class="font-semibold text-2xl text-base-900 dark:text-base-100">
-                        {{ item.metric }}
-                    </div>
-                {% endcomponent %}
-            {% endfor %}
-        </div>
-    {% endif %}
+    <div class="flex flex-wrap gap-2">
+        <a href="{{ url_nuevo_pago }}" class="inline-flex items-center gap-2 rounded-default bg-primary-600 px-3 py-2 text-sm font-medium text-white hover:bg-primary-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600">
+            <span class="material-symbols-outlined text-lg!">add_circle</span>
+            Registrar pago
+        </a>
+        <a href="{{ url_nuevo_alumno }}" class="inline-flex items-center gap-2 rounded-default border border-base-200 px-3 py-2 text-sm font-medium text-base-700 hover:bg-base-50 dark:border-base-700 dark:text-base-200 dark:hover:bg-base-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600">
+            <span class="material-symbols-outlined text-lg!">person_add</span>
+            Agregar alumno
+        </a>
+    </div>
 
-    {% if navigation %}
-        <div class="grid gap-6 grid-cols-1 lg:grid-cols-3">
-            {% for group in navigation %}
-                {% component "unfold/components/card.html" with title=group.title %}
-                    <div class="flex flex-col gap-2">
-                        {% for item in group.items %}
-                            <a href="{{ item.link }}" class="flex items-center justify-between rounded-default px-2 py-1.5 -mx-2 hover:bg-base-50 dark:hover:bg-base-800 transition-colors">
-                                <span class="flex items-center gap-2 text-sm text-base-600 dark:text-base-300">
-                                    <span class="material-symbols-outlined text-lg!">{{ item.icon }}</span>
-                                    {{ item.title }}
-                                </span>
-                                {% if item.badge is not None %}
-                                    {% include "unfold/helpers/label.html" with text=item.badge type="primary" %}
-                                {% endif %}
-                            </a>
-                        {% endfor %}
-                    </div>
-                {% endcomponent %}
-            {% endfor %}
-        </div>
-    {% endif %}
+    <div class="grid gap-6 grid-cols-1 lg:grid-cols-3">
 
-    {% if recent_payments %}
-        {% component "unfold/components/card.html" with title="Últimos Pagos Registrados" %}
-            <div class="flex flex-col gap-1">
+        <div class="flex lg:col-span-2">
+            {% component "unfold/components/card.html" with title="Boletos vendidos" icon="confirmation_number" %}
+                <div class="pa-centrar">
+                    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <span class="pa-cifra">{{ boletos.vendidos }}</span>
+                        <span class="text-sm text-base-500 dark:text-base-400">
+                            {% if boletos.faltan_minimo %}faltan <strong class="font-semibold text-base-900 dark:text-base-100">{{ boletos.faltan_minimo }}</strong> para el mínimo{% else %}mínimo cubierto{% endif %}
+                        </span>
+                    </div>
+
+                    <div class="pa-meta" role="img" aria-label="{{ boletos.vendidos }} boletos vendidos de un mínimo de {{ boletos.minimo }} y un máximo de {{ boletos.maximo }}">
+                        <div class="pa-meta-etiquetas" aria-hidden="true">
+                            <span class="pa-meta-pin pa-meta-pin--{{ boletos.alinear_minimo }}" style="left: {{ boletos.pct_minimo|stringformat:'s' }}%;">
+                                Mínimo <strong class="pa-num">{{ boletos.minimo }}</strong>
+                            </span>
+                        </div>
+
+                        <div class="pa-meta-barra" aria-hidden="true">
+                            <div class="pa-meta-zona" style="left: {{ boletos.pct_minimo|stringformat:'s' }}%; width: {{ boletos.pct_rango|stringformat:'s' }}%;"></div>
+                            <div class="pa-meta-relleno{% if boletos.minimo_cubierto %} is-cubierto{% endif %}" style="width: {{ boletos.pct_vendidos|stringformat:'s' }}%;"></div>
+                            <div class="pa-meta-marca" style="left: {{ boletos.pct_minimo|stringformat:'s' }}%;"></div>
+                        </div>
+
+                        <div class="pa-meta-pie" aria-hidden="true">
+                            <span class="flex items-center gap-2"><span class="pa-meta-muestra"></span>Entre mínimo y máximo</span>
+                            <span>Máximo <strong class="pa-num">{{ boletos.maximo }}</strong></span>
+                        </div>
+                    </div>
+                </div>
+            {% endcomponent %}
+        </div>
+
+        <div class="flex">
+            {% component "unfold/components/card.html" with title="Alumnos por estado" icon="people" %}
+                <div class="mb-3 flex items-baseline gap-x-3">
+                    <span class="pa-cifra">{{ total_alumnos }}</span>
+                    <span class="text-sm text-base-500 dark:text-base-400">alumnos</span>
+                </div>
+
+                <div class="flex h-3 w-full overflow-hidden rounded-full bg-base-100 dark:bg-base-800" role="img" aria-label="Alumnos por estado">
+                    {% for e in estados %}
+                        {% if e.count %}<div style="width: {{ e.pct|stringformat:'s' }}%; background: {{ e.color }};"></div>{% endif %}
+                    {% endfor %}
+                </div>
+
+                <div class="mt-4 flex flex-col gap-1">
+                    {% for e in estados %}
+                        <a href="{{ e.link }}" class="flex items-center justify-between rounded-default px-2 py-1.5 -mx-2 text-sm text-base-600 hover:bg-base-50 dark:text-base-300 dark:hover:bg-base-800 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600">
+                            <span class="flex items-center gap-2">
+                                <span class="inline-block h-2.5 w-2.5 rounded-full" style="background: {{ e.color }};"></span>
+                                {{ e.label }}
+                            </span>
+                            <span class="pa-num font-semibold text-base-900 dark:text-base-100">{{ e.count }}</span>
+                        </a>
+                    {% endfor %}
+                </div>
+            {% endcomponent %}
+        </div>
+    </div>
+
+    {% component "unfold/components/card.html" with title="Últimos pagos" icon="receipt_long" %}
+        {% if recent_payments %}
+            <div class="flex flex-col">
                 {% for pago in recent_payments %}
-                    <div class="flex items-center justify-between text-sm py-1.5 {% if not forloop.last %}border-b border-base-100 dark:border-base-800{% endif %}">
-                        <span class="text-base-600 dark:text-base-300">{{ pago.alumno.nombre }}</span>
-                        <span class="text-base-500 dark:text-base-400">{{ pago.cantidad_boletos }} boletos &middot; {{ pago.fecha_subida|date:"d/m/Y H:i" }}</span>
+                    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 py-2 text-sm {% if not forloop.last %}border-b border-base-100 dark:border-base-800{% endif %}">
+                        <span class="font-medium text-base-900 dark:text-base-100">{{ pago.alumno.nombre }}</span>
+                        <span class="pa-num text-base-500 dark:text-base-400"><span class="font-medium text-base-700 dark:text-base-200">{{ pago.cantidad_boletos }} boleto{{ pago.cantidad_boletos|pluralize }}</span> · {{ pago.fecha_subida|date:"d/m/Y H:i" }}</span>
                     </div>
                 {% endfor %}
             </div>
-        {% endcomponent %}
-    {% endif %}
+        {% else %}
+            <p class="text-sm text-base-500 dark:text-base-400">Todavía no hay pagos. Usa "Registrar pago" para agregar el primero.</p>
+        {% endif %}
+    {% endcomponent %}
 
 </div>
 
+{% if perms.tickets.add_pago %}
+    {% include "admin/tickets/pago/_pago_rapido.html" %}
+{% endif %}
 {% endblock %}

@@ -16,7 +16,9 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path
+from tickets.views import CambioPasswordView
 
 urlpatterns = [
+    path('admin/password_change/', CambioPasswordView.as_view(), name='password_change'),
     path('admin/', admin.site.urls),
 ]

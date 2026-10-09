@@ -1,0 +1,356 @@
+/*
+ * Capa visual de PromAdmin sobre Unfold: fondo gris y superficies (cards, tablas,
+ * formularios) más claras con luz arriba y sombra abajo, para que se lean "más cerca".
+ * Se carga desde UNFOLD["STYLES"] en core/settings.py.
+ */
+
+:root {
+    --pa-fondo: #eceff4;
+    --pa-superficie: #ffffff;
+    --pa-borde: rgb(15 23 42 / .08);
+    --pa-borde-arriba: rgb(15 23 42 / .04);
+    --pa-borde-abajo: rgb(15 23 42 / .14);
+    --pa-luz: inset 0 1px 0 rgb(255 255 255 / .9);
+    --pa-sombra:
+        0 1px 2px rgb(15 23 42 / .06),
+        0 4px 12px -2px rgb(15 23 42 / .08),
+        0 12px 28px -8px rgb(15 23 42 / .10);
+    --pa-sombra-hover:
+        0 2px 4px rgb(15 23 42 / .08),
+        0 10px 24px -6px rgb(15 23 42 / .16);
+    --pa-encabezado-tabla: #f4f6f9;
+}
+
+.dark {
+    --pa-fondo: var(--color-base-950);
+    --pa-superficie: var(--color-base-900);
+    --pa-borde: rgb(255 255 255 / .06);
+    --pa-borde-arriba: rgb(255 255 255 / .10);
+    --pa-borde-abajo: rgb(0 0 0 / .5);
+    --pa-luz: inset 0 1px 0 rgb(255 255 255 / .06);
+    --pa-sombra:
+        0 1px 2px rgb(0 0 0 / .4),
+        0 6px 16px -2px rgb(0 0 0 / .45),
+        0 16px 32px -8px rgb(0 0 0 / .5);
+    --pa-sombra-hover:
+        0 2px 4px rgb(0 0 0 / .5),
+        0 12px 28px -6px rgb(0 0 0 / .6);
+    --pa-encabezado-tabla: rgb(255 255 255 / .03);
+}
+
+/* ---- Fondo ---------------------------------------------------------------- */
+
+#main,
+.dark #main {
+    background: var(--pa-fondo);
+}
+
+/* Barra superior: superficie con sombra suave hacia abajo. */
+#main > div:first-child.bg-white {
+    background: var(--pa-superficie);
+    border-bottom-color: var(--pa-borde);
+    box-shadow: 0 1px 3px rgb(15 23 42 / .05);
+}
+
+.dark #main > div:first-child.bg-white {
+    box-shadow: 0 1px 3px rgb(0 0 0 / .4);
+}
+
+/* Sidebar: superficie clara para separarla del fondo gris. */
+#nav-sidebar,
+#nav-sidebar-inner {
+    background: var(--pa-superficie);
+    border-right-color: var(--pa-borde);
+}
+
+/* ---- Superficies elevadas --------------------------------------------------- */
+
+/* Cards del dashboard (componente unfold/components/card.html). */
+#content .rounded-default.shadow-xs.p-6,
+/* Tabla de listados (cambia a tarjetas por fila en móvil, se eleva desde lg). */
+#changelist .result-list-wrapper .lg\:border,
+/* Barra de búsqueda y filtros encima de la tabla. */
+#changelist-form > div:first-child.bg-white,
+/* Bloques de campos de los formularios de alta y edición. */
+.change-form #content-main fieldset.module > div.aligned.rounded-default,
+/* Tablas de inlines (pagos dentro de un alumno). */
+.inline-group .tabular fieldset.module > div.overflow-x-auto.rounded-default {
+    background-color: var(--pa-superficie);
+    border: 1px solid var(--pa-borde);
+    border-top-color: var(--pa-borde-arriba);
+    border-bottom-color: var(--pa-borde-abajo);
+    box-shadow: var(--pa-luz), var(--pa-sombra);
+}
+
+/* Cards enlazadas: se levantan al pasar el mouse. */
+#content a.rounded-default.shadow-xs.p-6 {
+    transition: transform .15s ease, box-shadow .15s ease;
+}
+
+#content a.rounded-default.shadow-xs.p-6:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--pa-luz), var(--pa-sombra-hover);
+}
+
+/* ---- Tablas ----------------------------------------------------------------- */
+
+#result_list thead th,
+.tabular-table thead th {
+    background: var(--pa-encabezado-tabla);
+    border-bottom: 1px solid var(--pa-borde);
+}
+
+#result_list tbody {
+    transition: box-shadow .12s ease, background-color .12s ease;
+}
+
+@media (min-width: 1024px) {
+    #result_list tbody:hover {
+        background-color: var(--pa-superficie);
+        box-shadow: var(--pa-sombra-hover);
+    }
+}
+
+/* ---- Botones ---------------------------------------------------------------- */
+
+/* Primarios: relieve con brillo arriba y sombra abajo. */
+#main .bg-primary-600:is(a, button, input[type=submit]) {
+    background-image: linear-gradient(to bottom, rgb(255 255 255 / .12), rgb(255 255 255 / 0));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 1px 2px rgb(15 23 42 / .2), 0 2px 6px -1px rgb(34 93 207 / .35);
+}
+
+/* Secundarios con borde: misma superficie que las cards. */
+#content a.border.border-base-200.rounded-default:not(.p-6) {
+    background: var(--pa-superficie);
+    box-shadow: var(--pa-luz), 0 1px 2px rgb(15 23 42 / .06);
+}
+
+/* ---- Tipografía ------------------------------------------------------------
+ * Jerarquía: cifras clave > títulos de card > datos > etiquetas y metadatos.
+ * Las etiquetas (encabezados de tabla, grupos de la sidebar) se atenúan para que
+ * resalten los datos que acompañan.
+ */
+
+/* Cifra principal de una card del dashboard. */
+.pa-cifra {
+    font-size: 2.25rem;
+    line-height: 1;
+    font-weight: 600;
+    letter-spacing: -.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-font-important-light);
+}
+
+.dark .pa-cifra {
+    color: var(--color-font-important-dark);
+}
+
+/* Cifras alineables (conteos, fechas). */
+.pa-num,
+#result_list td,
+.tabular-table td {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Contenido de una card estirada a la altura de su vecina: se centra en vertical. */
+.pa-centrar {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    height: 100%;
+}
+
+/* Grupos de la sidebar: rótulos pequeños y tenues; los enlaces son lo que se lee. */
+#nav-sidebar-inner h2 {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--color-font-subtle-light);
+}
+
+.dark #nav-sidebar-inner h2 {
+    color: var(--color-font-subtle-dark);
+}
+
+/* Encabezados de tabla: etiqueta tenue, no compiten con los datos. */
+#result_list thead th,
+#result_list thead th a,
+.tabular-table thead th {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--color-font-subtle-light);
+}
+
+.dark #result_list thead th,
+.dark #result_list thead th a,
+.dark .tabular-table thead th {
+    color: var(--color-font-subtle-dark);
+}
+
+/* Primera columna (el nombre, que enlaza al registro): el dato que se busca con la vista. */
+#result_list tbody th,
+#result_list tbody th a {
+    font-weight: 500;
+    color: var(--color-font-important-light);
+}
+
+.dark #result_list tbody th,
+.dark #result_list tbody th a {
+    color: var(--color-font-important-dark);
+}
+
+#result_list tbody th a:hover {
+    color: var(--color-primary-600);
+}
+
+/* ---- Barra de avance de boletos (dashboard) ----------------------------------
+ * Relleno = vendidos; marca con etiqueta = mínimo; zona rayada = de mínimo a máximo.
+ */
+
+.pa-meta {
+    --pa-meta-tinta: var(--color-font-important-light);
+    --pa-meta-zona: rgb(22 163 74 / .28);
+    margin-top: .75rem;
+}
+
+.dark .pa-meta {
+    --pa-meta-tinta: var(--color-font-important-dark);
+    --pa-meta-zona: rgb(34 197 94 / .3);
+}
+
+.pa-meta-etiquetas {
+    position: relative;
+    height: 34px;
+}
+
+.pa-meta-pin {
+    position: absolute;
+    bottom: 9px;
+    transform: translateX(-50%);
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--pa-meta-tinta);
+    color: var(--pa-superficie);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+}
+
+.pa-meta-pin strong {
+    font-weight: 600;
+}
+
+/* Flecha del pin, apuntando a la marca. */
+.pa-meta-pin::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    margin-left: -5px;
+    border: 5px solid transparent;
+    border-top-color: var(--pa-meta-tinta);
+}
+
+.pa-meta-pin--inicio { transform: translateX(-10px); }
+.pa-meta-pin--inicio::after { left: 10px; }
+.pa-meta-pin--fin { transform: translateX(calc(-100% + 10px)); }
+.pa-meta-pin--fin::after { left: calc(100% - 10px); }
+
+.pa-meta-barra {
+    position: relative;
+    height: 12px;
+    border-radius: 99px;
+    background: var(--color-base-200);
+}
+
+.dark .pa-meta-barra {
+    background: var(--color-base-800);
+}
+
+.pa-meta-zona,
+.pa-meta-muestra {
+    background: repeating-linear-gradient(-45deg, var(--pa-meta-zona) 0 4px, transparent 4px 8px);
+}
+
+.pa-meta-zona {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-radius: 0 99px 99px 0;
+}
+
+.pa-meta-muestra {
+    display: inline-block;
+    width: 18px;
+    height: 10px;
+    border-radius: 3px;
+    background-color: var(--color-base-200);
+}
+
+.dark .pa-meta-muestra {
+    background-color: var(--color-base-800);
+}
+
+.pa-meta-relleno {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    min-width: 12px;
+    border-radius: 99px;
+    background: var(--color-primary-600);
+}
+
+.pa-meta-relleno.is-cubierto {
+    background: #16a34a;
+}
+
+/* Línea del mínimo: cruza la barra y se separa del relleno con un contorno. */
+.pa-meta-marca {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--pa-meta-tinta);
+    box-shadow: 0 0 0 2px var(--pa-superficie);
+}
+
+.pa-meta-pie {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 12px;
+    margin-top: 10px;
+    font-size: 13px;
+    color: var(--color-font-subtle-light);
+}
+
+.dark .pa-meta-pie {
+    color: var(--color-font-subtle-dark);
+}
+
+.pa-meta-pie strong {
+    font-weight: 600;
+    color: var(--pa-meta-tinta);
+}
+
+/* ---- Utilidades de Tailwind que no vienen en el CSS precompilado de Unfold --- */
+
+.items-baseline { align-items: baseline; }
+.gap-x-3 { column-gap: .75rem; }
+.gap-x-4 { column-gap: 1rem; }
+.gap-y-0\.5 { row-gap: .125rem; }
+.gap-y-1 { row-gap: .25rem; }
+.h-2\.5 { height: .625rem; }
+.w-2\.5 { width: .625rem; }
+.text-4xl { font-size: 2.25rem; line-height: 2.5rem; }
+.text-lg\! { font-size: 1.125rem !important; line-height: 1.75rem !important; }
+.focus-visible\:outline:focus-visible { outline-style: solid; }
+.focus-visible\:outline-2:focus-visible { outline-width: 2px; }
+.focus-visible\:outline-offset-2:focus-visible { outline-offset: 2px; }
+.focus-visible\:outline-primary-600:focus-visible { outline-color: var(--color-primary-600); }

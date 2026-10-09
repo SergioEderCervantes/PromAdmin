@@ -1,130 +1,69 @@
-from django.db.models import Sum
+from django.db.models import Count, Sum
+from django.urls import reverse
+
 from .models import Alumno, Pago
+
+ESTADOS_DASHBOARD = [
+    ('al_corriente', 'Al corriente', '#16a34a'),
+    ('prorroga', 'En prórroga', '#f59e0b'),
+    ('pendiente', 'Pendientes', '#dc2626'),
+]
+
+
+def _pct(parte, total):
+    return round(parte / total * 100, 1) if total else 0
 
 
 def dashboard_callback(request, context):
-    """
-    Dashboard profesional para PromAdmin con métricas clave y navegación rápida.
-    """
-    
-    # ===== MÉTRICAS PRINCIPALES =====
-    total_alumnos = Alumno.objects.count()
-    total_boletos_vendidos = Pago.objects.aggregate(total=Sum('cantidad_boletos'))['total'] or 0
-    total_pagos_realizados = Pago.objects.count()
-    
-    # Conteo por estado
-    alumnos_pendientes = Alumno.objects.filter(estado='pendiente').count()
-    alumnos_al_corriente = Alumno.objects.filter(estado='al_corriente').count()
-    alumnos_prorroga = Alumno.objects.filter(estado='prorroga').count()
-    
-    # Cálculo de porcentajes
-    porcentaje_al_corriente = round((alumnos_al_corriente / total_alumnos * 100), 1) if total_alumnos > 0 else 0
-    porcentaje_pendientes = round((alumnos_pendientes / total_alumnos * 100), 1) if total_alumnos > 0 else 0
+    """Resumen de boletos y de alumnos por estado para la página de inicio del admin."""
+    totales = Alumno.objects.aggregate(
+        alumnos=Count('id'), minimo=Sum('invitados_min'), maximo=Sum('invitados_max'),
+    )
+    total_alumnos = totales['alumnos']
+    minimo = totales['minimo'] or 0
+    maximo = totales['maximo'] or 0
+    vendidos = Pago.objects.aggregate(total=Sum('cantidad_boletos'))['total'] or 0
 
-    # Boletos mínimos/máximos declarados por los alumnos
-    boletos_min_totales = Alumno.objects.aggregate(total=Sum('invitados_min'))['total'] or 0
-    boletos_max_totales = Alumno.objects.aggregate(total=Sum('invitados_max'))['total'] or 0
+    conteo = dict(Alumno.objects.values_list('estado').annotate(n=Count('id')))
+    url_alumnos = reverse('admin:tickets_alumno_changelist')
+    estados = [
+        {
+            'label': label,
+            'color': color,
+            'count': conteo.get(clave, 0),
+            'pct': _pct(conteo.get(clave, 0), total_alumnos),
+            'link': f'{url_alumnos}?estado__exact={clave}',
+        }
+        for clave, label, color in ESTADOS_DASHBOARD
+    ]
 
-    # ===== KPI CARDS =====
+    # La barra se escala al máximo; si lo vendido lo rebasa, se escala a lo vendido.
+    escala = max(maximo, vendidos)
+    pct_minimo = _pct(minimo, escala)
+    pct_maximo = _pct(maximo, escala)
+    # La etiqueta del mínimo se centra en su marca, salvo cerca de un extremo, donde se recorre hacia dentro.
+    if pct_minimo < 15:
+        alinear_minimo = 'inicio'
+    elif pct_minimo > 85:
+        alinear_minimo = 'fin'
+    else:
+        alinear_minimo = 'centro'
     context.update({
-        "kpi": [
-            {
-                "title": "Total de Alumnos",
-                "metric": total_alumnos,
-                "footer": f"{alumnos_al_corriente} al corriente • {alumnos_pendientes} pendientes",
-                "icon": "people",
-            },
-            {
-                "title": "Boletos Vendidos",
-                "metric": total_boletos_vendidos,
-                "footer": f"{total_pagos_realizados} transacciones realizadas",
-                "icon": "confirmation_number",
-            },
-            {
-                "title": "Alumnos al Corriente",
-                "metric": f"{porcentaje_al_corriente}%",
-                "footer": f"{alumnos_al_corriente} de {total_alumnos} alumnos",
-                "icon": "check_circle",
-            },
-            {
-                "title": "Alumnos Pendientes",
-                "metric": alumnos_pendientes,
-                "footer": f"{porcentaje_pendientes}% del total • ¡Requiere atención!",
-                "icon": "warning",
-            },
-            {
-                "title": "Boletos Mínimos Requeridos",
-                "metric": boletos_min_totales,
-                "footer": f"Suma de invitados mínimos de {total_alumnos} alumnos",
-                "icon": "trending_down",
-            },
-            {
-                "title": "Boletos Máximos Requeridos",
-                "metric": boletos_max_totales,
-                "footer": f"Suma de invitados máximos de {total_alumnos} alumnos",
-                "icon": "trending_up",
-            },
-        ],
-        
-        # ===== NAVEGACIÓN RÁPIDA =====
-        "navigation": [
-            {
-                "title": "Gestión de Alumnos",
-                "items": [
-                    {
-                        "title": "Todos los Alumnos",
-                        "icon": "people",
-                        "link": "/admin/tickets/alumno/",
-                    },
-                    {
-                        "title": "Alumnos al Corriente",
-                        "icon": "check_circle",
-                        "link": "/admin/tickets/alumno/?estado__exact=al_corriente",
-                        "badge": alumnos_al_corriente,
-                    },
-                    {
-                        "title": "Alumnos Pendientes",
-                        "icon": "warning",
-                        "link": "/admin/tickets/alumno/?estado__exact=pendiente",
-                        "badge": alumnos_pendientes,
-                    },
-                    {
-                        "title": "Alumnos en Prórroga",
-                        "icon": "schedule",
-                        "link": "/admin/tickets/alumno/?estado__exact=prorroga",
-                        "badge": alumnos_prorroga,
-                    },
-                ],
-            },
-            {
-                "title": "Gestión de Pagos",
-                "items": [
-                    {
-                        "title": "Todos los Pagos",
-                        "icon": "receipt_long",
-                        "link": "/admin/tickets/pago/",
-                    },
-                    {
-                        "title": "Registrar Nuevo Pago",
-                        "icon": "add_circle",
-                        "link": "/admin/tickets/pago/add/",
-                    },
-                ],
-            },
-            {
-                "title": "Administración",
-                "items": [
-                    {
-                        "title": "Agregar Alumno",
-                        "icon": "person_add",
-                        "link": "/admin/tickets/alumno/add/",
-                    },
-                ],
-            },
-        ],
-
-        # ===== ACTIVIDAD RECIENTE =====
-        "recent_payments": Pago.objects.select_related("alumno").order_by("-fecha_subida")[:5],
+        'boletos': {
+            'vendidos': vendidos,
+            'minimo': minimo,
+            'maximo': maximo,
+            'faltan_minimo': max(minimo - vendidos, 0),
+            'pct_vendidos': _pct(vendidos, escala),
+            'pct_minimo': pct_minimo,
+            'pct_rango': round(pct_maximo - pct_minimo, 1),
+            'alinear_minimo': alinear_minimo,
+            'minimo_cubierto': minimo > 0 and vendidos >= minimo,
+        },
+        'total_alumnos': total_alumnos,
+        'estados': estados,
+        'url_nuevo_pago': reverse('admin:tickets_pago_add'),
+        'url_nuevo_alumno': reverse('admin:tickets_alumno_add'),
+        'recent_payments': Pago.objects.select_related('alumno').order_by('-fecha_subida')[:8],
     })
-
     return context

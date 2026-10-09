@@ -1,0 +1,363 @@
+{% comment %}
+Modal de registro rápido de pagos. Intercepta cualquier enlace al alta estándar de
+Pago en la página y abre este modal en su lugar; sin JavaScript el enlace sigue
+llevando al formulario normal. Las vistas viven en PagoAdmin.get_urls().
+{% endcomment %}
+<style>
+    .pr-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 16px 16px; background: rgb(17 24 39 / .6); backdrop-filter: blur(2px); }
+    .pr-modal { width: 100%; max-width: 480px; max-height: 84vh; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; background: var(--color-white); color: var(--color-font-default-light); border: 1px solid var(--color-base-200); box-shadow: 0 20px 50px rgb(0 0 0 / .25); }
+    .dark .pr-modal { background: var(--color-base-900); color: var(--color-font-default-dark); border-color: var(--color-base-800); }
+    .pr-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--color-base-200); }
+    .dark .pr-head { border-color: var(--color-base-800); }
+    .pr-title { font-weight: 600; font-size: 15px; color: var(--color-font-important-light); }
+    .dark .pr-title { color: var(--color-font-important-dark); }
+    .pr-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+    .pr-iconbtn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; cursor: pointer; color: inherit; }
+    .pr-iconbtn:hover { background: var(--color-base-100); }
+    .dark .pr-iconbtn:hover { background: var(--color-base-800); }
+    .pr-input { width: 100%; height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--color-base-200); background: transparent; color: inherit; font-size: 14px; }
+    .dark .pr-input { border-color: var(--color-base-700); }
+    .pr-input:focus { outline: 2px solid var(--color-primary-600); outline-offset: -1px; border-color: transparent; }
+    .pr-search { position: relative; }
+    .pr-search .pr-input { padding-left: 38px; }
+    .pr-search .material-symbols-outlined { position: absolute; left: 10px; top: 9px; font-size: 20px; opacity: .55; pointer-events: none; }
+    .pr-list { display: flex; flex-direction: column; gap: 2px; max-height: 340px; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }
+    .pr-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; text-align: left; cursor: pointer; color: inherit; font-size: 14px; }
+    .pr-row.is-active { background: var(--color-base-100); }
+    .dark .pr-row.is-active { background: var(--color-base-800); }
+    .pr-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pr-row-meta { flex-shrink: 0; font-size: 12px; opacity: .7; font-variant-numeric: tabular-nums; }
+    .pr-dot { flex-shrink: 0; width: 9px; height: 9px; border-radius: 50%; }
+    .pr-muted { font-size: 13px; opacity: .7; }
+    .pr-card { padding: 14px; border-radius: 10px; background: var(--color-base-50); border: 1px solid var(--color-base-200); }
+    .dark .pr-card { background: var(--color-base-950); border-color: var(--color-base-800); }
+    .pr-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .pr-name { font-weight: 600; font-size: 15px; color: var(--color-font-important-light); }
+    .dark .pr-name { color: var(--color-font-important-dark); }
+    .pr-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 2px; }
+    .pr-link { font-size: 13px; color: var(--color-primary-600); cursor: pointer; white-space: nowrap; }
+    .pr-link:hover { text-decoration: underline; }
+    .dark .pr-link { color: var(--color-primary-400); }
+    .pr-stats { display: flex; align-items: baseline; gap: 8px; margin-top: 12px; }
+    .pr-big { font-size: 30px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; color: var(--color-font-important-light); }
+    .dark .pr-big { color: var(--color-font-important-dark); }
+    .pr-bar { position: relative; height: 8px; margin-top: 10px; border-radius: 99px; background: var(--color-base-200); overflow: hidden; }
+    .dark .pr-bar { background: var(--color-base-800); }
+    .pr-bar > div { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 99px; }
+    .pr-label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; }
+    .pr-stepper { display: flex; align-items: center; gap: 8px; }
+    .pr-stepper .pr-input { width: 80px; text-align: center; font-size: 16px; font-weight: 600; -moz-appearance: textfield; }
+    .pr-stepper .pr-input::-webkit-inner-spin-button { -webkit-appearance: none; }
+    .pr-stepbtn { width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--color-base-200); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: inherit; }
+    .dark .pr-stepbtn { border-color: var(--color-base-700); }
+    .pr-stepbtn:hover { background: var(--color-base-100); }
+    .dark .pr-stepbtn:hover { background: var(--color-base-800); }
+    .pr-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 96px; padding: 12px; border: 1.5px dashed var(--color-base-300); border-radius: 10px; cursor: pointer; text-align: center; font-size: 13px; }
+    .dark .pr-drop { border-color: var(--color-base-700); }
+    .pr-drop.is-over, .pr-drop:hover { border-color: var(--color-primary-500); }
+    .pr-drop img { max-height: 160px; max-width: 100%; border-radius: 6px; }
+    .pr-error { font-size: 13px; color: var(--color-red-600); }
+    .dark .pr-error { color: var(--color-red-500); }
+    .pr-warn { color: #b45309; }
+    .dark .pr-warn { color: #f59e0b; }
+    .pr-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--color-base-200); }
+    .dark .pr-foot { border-color: var(--color-base-800); }
+    .pr-btn { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer; }
+    .pr-btn-primary { background: var(--color-primary-600); color: #fff; }
+    .pr-btn-primary:hover { background: var(--color-primary-700); }
+    .pr-btn-primary:disabled { opacity: .5; cursor: not-allowed; }
+    .pr-btn-ghost { border: 1px solid var(--color-base-200); color: inherit; }
+    .dark .pr-btn-ghost { border-color: var(--color-base-700); }
+    .pr-btn:focus-visible, .pr-row:focus-visible, .pr-stepbtn:focus-visible, .pr-iconbtn:focus-visible, .pr-drop:focus-visible { outline: 2px solid var(--color-primary-600); outline-offset: 2px; }
+    @keyframes pr-spin { to { transform: rotate(360deg); } }
+    .pr-spin { animation: pr-spin 1s linear infinite; font-size: 18px; }
+</style>
+
+<script>
+    window.pagoRapido = function (urls) {
+        const ESTADO_COLOR = { al_corriente: '#16a34a', prorroga: '#f59e0b', pendiente: '#dc2626' };
+        const normalizar = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+        return {
+            abierto: false,
+            cargando: false,
+            alumnos: [],
+            q: '',
+            activo: 0,
+            alumno: null,
+            cantidad: 1,
+            archivo: null,
+            preview: null,
+            arrastrando: false,
+            enviando: false,
+            errores: {},
+
+            init() {
+                const addPath = new URL(urls.add, location.href).pathname;
+                document.addEventListener('click', (e) => {
+                    const a = e.target.closest('a[href]');
+                    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                    if (new URL(a.href, location.href).pathname !== addPath) return;
+                    e.preventDefault();
+                    this.abrir();
+                });
+            },
+
+            async abrir() {
+                this.reiniciar();
+                this.abierto = true;
+                this.$nextTick(() => this.$refs.buscar.focus());
+                this.cargando = true;
+                try {
+                    const r = await fetch(urls.alumnos, { headers: { Accept: 'application/json' } });
+                    if (!r.ok) throw new Error();
+                    this.alumnos = (await r.json()).alumnos.map((a) => ({ ...a, _n: normalizar(a.nombre) }));
+                } catch {
+                    this.errores = { __all__: ['No se pudo cargar la lista de alumnos. Recarga la página e intenta de nuevo.'] };
+                } finally {
+                    this.cargando = false;
+                }
+            },
+
+            cerrar() {
+                if (this.enviando) return;
+                this.abierto = false;
+                if (this.preview) URL.revokeObjectURL(this.preview);
+            },
+
+            reiniciar() {
+                this.q = '';
+                this.activo = 0;
+                this.alumno = null;
+                this.cantidad = 1;
+                this.quitarArchivo();
+                this.errores = {};
+            },
+
+            get resultados() {
+                const palabras = normalizar(this.q.trim()).split(/\s+/).filter(Boolean);
+                if (!palabras.length) return this.alumnos;
+                return this.alumnos.filter((a) => palabras.every((p) => a._n.includes(p)));
+            },
+
+            mover(delta) {
+                const n = this.resultados.length;
+                if (!n) return;
+                this.activo = (this.activo + delta + n) % n;
+                this.$nextTick(() => this.$refs.lista?.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' }));
+            },
+
+            elegir(a) {
+                if (!a) return;
+                this.alumno = a;
+                this.errores = {};
+            },
+
+            cambiarAlumno() {
+                this.alumno = null;
+            },
+
+            color(estado) {
+                return ESTADO_COLOR[estado] || '#9ca3af';
+            },
+
+            situacion(total, a) {
+                if (total < a.min) return { texto: `faltan ${a.min - total} para su mínimo`, aviso: false };
+                if (total > a.max) return { texto: `rebasa su máximo por ${total - a.max}`, aviso: true };
+                return { texto: 'dentro de su rango', aviso: false };
+            },
+
+            pct(valor, a) {
+                const escala = Math.max(a.max, valor, 1);
+                return Math.min(100, (valor / escala) * 100);
+            },
+
+            get cantidadValida() {
+                return Number.isInteger(+this.cantidad) && +this.cantidad >= 1;
+            },
+
+            get nuevoTotal() {
+                return this.alumno.pagados + (this.cantidadValida ? +this.cantidad : 0);
+            },
+
+            ajustar(delta) {
+                this.cantidad = Math.max(1, (parseInt(this.cantidad, 10) || 0) + delta);
+            },
+
+            tomarArchivo(file) {
+                if (!file) return;
+                if (!file.type.startsWith('image/')) {
+                    this.errores = { ...this.errores, comprobante: ['El comprobante debe ser una imagen.'] };
+                    return;
+                }
+                this.quitarArchivo();
+                this.archivo = file;
+                this.preview = URL.createObjectURL(file);
+                const { comprobante, ...resto } = this.errores;
+                this.errores = resto;
+            },
+
+            quitarArchivo() {
+                if (this.preview) URL.revokeObjectURL(this.preview);
+                this.archivo = null;
+                this.preview = null;
+                if (this.$refs.archivo) this.$refs.archivo.value = '';
+            },
+
+            pegar(e) {
+                if (!this.alumno) return;
+                const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
+                if (item) {
+                    e.preventDefault();
+                    this.tomarArchivo(item.getAsFile());
+                }
+            },
+
+            get listo() {
+                return this.alumno && this.cantidadValida && this.archivo && !this.enviando;
+            },
+
+            async guardar() {
+                if (!this.listo) return;
+                this.enviando = true;
+                this.errores = {};
+                const datos = new FormData();
+                datos.append('csrfmiddlewaretoken', this.$refs.form.querySelector('[name=csrfmiddlewaretoken]').value);
+                datos.append('alumno', this.alumno.id);
+                datos.append('cantidad_boletos', this.cantidad);
+                datos.append('comprobante', this.archivo, this.archivo.name || 'comprobante.png');
+                try {
+                    const r = await fetch(urls.guardar, { method: 'POST', body: datos, headers: { Accept: 'application/json' } });
+                    const json = await r.json().catch(() => ({}));
+                    if (r.ok && json.ok) {
+                        location.reload();
+                        return;
+                    }
+                    this.errores = json.errors || { __all__: ['No se pudo guardar el pago. Intenta de nuevo.'] };
+                } catch {
+                    this.errores = { __all__: ['No se pudo conectar con el servidor. Intenta de nuevo.'] };
+                }
+                this.enviando = false;
+            },
+        };
+    };
+</script>
+
+<div x-data="pagoRapido({ add: '{% url 'admin:tickets_pago_add' %}', alumnos: '{% url 'admin:tickets_pago_rapido_alumnos' %}', guardar: '{% url 'admin:tickets_pago_rapido' %}' })"
+     x-on:keydown.escape.window="abierto && cerrar()"
+     x-on:paste.window="abierto && pegar($event)">
+    <div class="pr-backdrop" x-show="abierto" x-cloak x-transition.opacity x-on:mousedown.self="cerrar()">
+        <form class="pr-modal" role="dialog" aria-modal="true" aria-labelledby="pr-titulo" x-ref="form" x-on:submit.prevent="guardar()">
+            {% csrf_token %}
+            <div class="pr-head">
+                <span class="pr-title" id="pr-titulo">Registrar pago</span>
+                <button type="button" class="pr-iconbtn" x-on:click="cerrar()" aria-label="Cerrar">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+
+            <div class="pr-body">
+                {# Paso 1: buscar al alumno #}
+                <template x-if="!alumno">
+                    <div style="display: flex; flex-direction: column; gap: 12px;">
+                        <div class="pr-search">
+                            <span class="material-symbols-outlined">search</span>
+                            <input type="search" class="pr-input" placeholder="Buscar alumno por nombre…" autocomplete="off"
+                                   aria-label="Buscar alumno" x-ref="buscar" x-model="q" x-init="$nextTick(() => $el.focus())"
+                                   x-on:input="activo = 0"
+                                   x-on:keydown.arrow-down.prevent="mover(1)"
+                                   x-on:keydown.arrow-up.prevent="mover(-1)"
+                                   x-on:keydown.enter.prevent="elegir(resultados[activo])">
+                        </div>
+
+                        <p class="pr-muted" x-show="cargando">Cargando alumnos…</p>
+                        <p class="pr-muted" x-show="!cargando && alumnos.length && !resultados.length">Ningún alumno coincide con "<span x-text="q"></span>".</p>
+
+                        <div class="pr-list" x-ref="lista" role="listbox" x-show="resultados.length">
+                            <template x-for="(a, i) in resultados" :key="a.id">
+                                <button type="button" class="pr-row" role="option" :class="{ 'is-active': i === activo }" :aria-selected="i === activo"
+                                        x-on:mouseenter="activo = i" x-on:click="elegir(a)">
+                                    <span class="pr-dot" :style="`background: ${color(a.estado)}`" :title="a.estado_label"></span>
+                                    <span class="pr-row-name" x-text="a.nombre"></span>
+                                    <span class="pr-row-meta" x-text="`${a.pagados} pagado${a.pagados === 1 ? '' : 's'} · ${a.min}–${a.max}`"></span>
+                                </button>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+
+                {# Paso 2: ver su situación y capturar el pago #}
+                <template x-if="alumno">
+                    <div style="display: flex; flex-direction: column; gap: 16px;">
+                        <div class="pr-card">
+                            <div class="pr-card-top">
+                                <div>
+                                    <div class="pr-name" x-text="alumno.nombre"></div>
+                                    <div class="pr-badge">
+                                        <span class="pr-dot" :style="`background: ${color(alumno.estado)}`"></span>
+                                        <span x-text="alumno.estado_label"></span>
+                                    </div>
+                                </div>
+                                <button type="button" class="pr-link" x-on:click="cambiarAlumno()">Cambiar</button>
+                            </div>
+                            <div class="pr-stats">
+                                <span class="pr-big" x-text="alumno.pagados"></span>
+                                <span class="pr-muted" x-text="`boleto${alumno.pagados === 1 ? '' : 's'} pagado${alumno.pagados === 1 ? '' : 's'} · mínimo ${alumno.min}, máximo ${alumno.max}`"></span>
+                            </div>
+                            <div class="pr-bar" aria-hidden="true">
+                                <div :style="`width: ${pct(nuevoTotal, alumno)}%; background: var(--color-primary-300)`"></div>
+                                <div :style="`width: ${pct(alumno.pagados, alumno)}%; background: var(--color-primary-600)`"></div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="pr-label" for="pr-cantidad">Boletos de este pago</label>
+                            <div class="pr-stepper">
+                                <button type="button" class="pr-stepbtn" x-on:click="ajustar(-1)" aria-label="Uno menos"><span class="material-symbols-outlined">remove</span></button>
+                                <input id="pr-cantidad" type="number" min="1" step="1" inputmode="numeric" class="pr-input" x-model="cantidad" x-init="$nextTick(() => $el.select())">
+                                <button type="button" class="pr-stepbtn" x-on:click="ajustar(1)" aria-label="Uno más"><span class="material-symbols-outlined">add</span></button>
+                            </div>
+                            <p class="pr-muted" style="margin-top: 6px;" x-show="cantidadValida" :class="{ 'pr-warn': situacion(nuevoTotal, alumno).aviso }"
+                               x-text="`Quedará en ${nuevoTotal}: ${situacion(nuevoTotal, alumno).texto}.`"></p>
+                            <template x-for="e in errores.cantidad_boletos || []"><p class="pr-error" x-text="e"></p></template>
+                        </div>
+
+                        <div>
+                            <span class="pr-label">Comprobante</span>
+                            <input type="file" accept="image/*" hidden x-ref="archivo" x-on:change="tomarArchivo($event.target.files[0])">
+                            <div class="pr-drop" :class="{ 'is-over': arrastrando }" tabindex="0" role="button" aria-label="Subir comprobante"
+                                 x-on:click="$refs.archivo.click()" x-on:keydown.enter.prevent="$refs.archivo.click()" x-on:keydown.space.prevent="$refs.archivo.click()"
+                                 x-on:dragover.prevent="arrastrando = true" x-on:dragleave="arrastrando = false"
+                                 x-on:drop.prevent="arrastrando = false; tomarArchivo($event.dataTransfer.files[0])">
+                                <template x-if="preview">
+                                    <img :src="preview" alt="Vista previa del comprobante">
+                                </template>
+                                <template x-if="!preview">
+                                    <div>
+                                        <span class="material-symbols-outlined" style="opacity: .6;">upload</span>
+                                        <div>Haz clic, arrastra la imagen o pégala con Ctrl+V</div>
+                                    </div>
+                                </template>
+                            </div>
+                            <div style="display: flex; justify-content: space-between; margin-top: 6px;" x-show="archivo">
+                                <span class="pr-muted" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" x-text="archivo?.name"></span>
+                                <button type="button" class="pr-link" x-on:click="quitarArchivo()">Quitar</button>
+                            </div>
+                            <template x-for="e in errores.comprobante || []"><p class="pr-error" x-text="e"></p></template>
+                        </div>
+                    </div>
+                </template>
+
+                <template x-for="e in [...(errores.__all__ || []), ...(errores.alumno || [])]"><p class="pr-error" x-text="e"></p></template>
+            </div>
+
+            <div class="pr-foot">
+                <button type="button" class="pr-btn pr-btn-ghost" x-on:click="cerrar()" :disabled="enviando">Cancelar</button>
+                <button type="submit" class="pr-btn pr-btn-primary" :disabled="!listo">
+                    <span class="material-symbols-outlined pr-spin" x-show="enviando">progress_activity</span>
+                    <span x-text="enviando ? 'Guardando…' : 'Registrar pago'"></span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>

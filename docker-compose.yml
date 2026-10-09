@@ -11,6 +11,7 @@ services:
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET}
+      DEFAULT_PASSWORD: ${DEFAULT_PASSWORD:-nueva}
       DB_PATH: /app/data/db.sqlite3
     volumes:
       - sqlite_data:/app/data

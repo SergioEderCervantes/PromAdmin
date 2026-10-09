@@ -16,6 +16,8 @@ from os import environ
 import cloudinary.uploader
 import cloudinary.api
 from dotenv import load_dotenv
+from django.templatetags.static import static
+from django.urls import reverse_lazy
 
 load_dotenv()
 
@@ -73,6 +75,57 @@ UNFOLD = {
     "SHOW_APPS_ONLY": False,
     "SHOW_CHANGE_FORM_FACTORY": True,
     "DASHBOARD_CALLBACK": "tickets.dashboard.dashboard_callback",
+    "STYLES": [
+        lambda request: static("css/promadmin.css"),
+    ],
+    "SIDEBAR": {
+        "navigation": [
+            {
+                "title": "General",
+                "items": [
+                    {
+                        "title": "Dashboard",
+                        "icon": "dashboard",
+                        "link": reverse_lazy("admin:index"),
+                    },
+                ],
+            },
+            {
+                "title": "Tickets",
+                "items": [
+                    {
+                        "title": "Alumnos",
+                        "icon": "school",
+                        "link": reverse_lazy("admin:tickets_alumno_changelist"),
+                        "permission": lambda request: request.user.has_perm("tickets.view_alumno"),
+                    },
+                    {
+                        "title": "Pagos",
+                        "icon": "receipt_long",
+                        "link": reverse_lazy("admin:tickets_pago_changelist"),
+                        "permission": lambda request: request.user.has_perm("tickets.view_pago"),
+                    },
+                ],
+            },
+            {
+                "title": "Autenticación y autorización",
+                "items": [
+                    {
+                        "title": "Usuarios",
+                        "icon": "person",
+                        "link": reverse_lazy("admin:auth_user_changelist"),
+                        "permission": lambda request: request.user.has_perm("auth.view_user"),
+                    },
+                    {
+                        "title": "Grupos",
+                        "icon": "group",
+                        "link": reverse_lazy("admin:auth_group_changelist"),
+                        "permission": lambda request: request.user.has_perm("auth.view_group"),
+                    },
+                ],
+            },
+        ],
+    },
     "COLORS": {
         "primary": {
             "50": "#F2F7FF",
@@ -99,8 +152,12 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'tickets.middleware.ForcePasswordChangeMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
+
+# Contraseña de un solo uso para usuarios creados desde el admin
+DEFAULT_PASSWORD = environ.get('DEFAULT_PASSWORD', 'nueva')
 
 ROOT_URLCONF = 'core.urls'
 
@@ -169,6 +226,7 @@ USE_TZ = True
 
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+STATICFILES_DIRS = [BASE_DIR / 'static']
 
 STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
