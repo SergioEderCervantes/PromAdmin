@@ -46,6 +46,12 @@ llevando al formulario normal. Las vistas viven en PagoAdmin.get_urls().
     .pr-bar > div { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 99px; }
     .pr-label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; }
     .pr-stepper { display: flex; align-items: center; gap: 8px; }
+    .pr-tipos { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 16px; }
+    .pr-precio { font-weight: 400; opacity: .7; }
+    .pr-total { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--color-base-200); }
+    .dark .pr-total { border-color: var(--color-base-800); }
+    .pr-total-monto { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-font-important-light); }
+    .dark .pr-total-monto { color: var(--color-font-important-dark); }
     .pr-stepper .pr-input { width: 80px; text-align: center; font-size: 16px; font-weight: 600; -moz-appearance: textfield; }
     .pr-stepper .pr-input::-webkit-inner-spin-button { -webkit-appearance: none; }
     .pr-stepbtn { width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--color-base-200); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: inherit; }
@@ -77,6 +83,7 @@ llevando al formulario normal. Las vistas viven en PagoAdmin.get_urls().
     window.pagoRapido = function (urls) {
         const ESTADO_COLOR = { al_corriente: '#16a34a', prorroga: '#f59e0b', pendiente: '#dc2626' };
         const normalizar = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+        const esCantidad = (v) => v !== '' && Number.isInteger(+v) && +v >= 0;
 
         return {
             abierto: false,
@@ -85,7 +92,9 @@ llevando al formulario normal. Las vistas viven en PagoAdmin.get_urls().
             q: '',
             activo: 0,
             alumno: null,
-            cantidad: 1,
+            precios: { adulto: 0, nino: 0 },
+            adultos: 1,
+            ninos: 0,
             archivo: null,
             preview: null,
             arrastrando: false,
@@ -111,7 +120,9 @@ llevando al formulario normal. Las vistas viven en PagoAdmin.get_urls().
                 try {
                     const r = await fetch(urls.alumnos, { headers: { Accept: 'application/json' } });
                     if (!r.ok) throw new Error();
-                    this.alumnos = (await r.json()).alumnos.map((a) => ({ ...a, _n: normalizar(a.nombre) }));
+                    const json = await r.json();
+                    this.precios = json.precios;
+                    this.alumnos = json.alumnos.map((a) => ({ ...a, _n: normalizar(a.nombre) }));
                 } catch {
                     this.errores = { __all__: ['No se pudo cargar la lista de alumnos. Recarga la página e intenta de nuevo.'] };
                 } finally {
@@ -129,7 +140,8 @@ llevando al formulario normal. Las vistas viven en PagoAdmin.get_urls().
                 this.q = '';
                 this.activo = 0;
                 this.alumno = null;
-                this.cantidad = 1;
+                this.adultos = 1;
+                this.ninos = 0;
                 this.quitarArchivo();
                 this.errores = {};
             },
@@ -172,16 +184,28 @@ llevando al formulario normal. Las vistas viven en PagoAdmin.get_urls().
                 return Math.min(100, (valor / escala) * 100);
             },
 
+            pesos(n) {
+                return '$' + n.toLocaleString('es-MX');
+            },
+
             get cantidadValida() {
-                return Number.isInteger(+this.cantidad) && +this.cantidad >= 1;
+                return esCantidad(this.adultos) && esCantidad(this.ninos) && +this.adultos + +this.ninos >= 1;
+            },
+
+            get boletosPago() {
+                return this.cantidadValida ? +this.adultos + +this.ninos : 0;
+            },
+
+            get montoPago() {
+                return this.cantidadValida ? +this.adultos * this.precios.adulto + +this.ninos * this.precios.nino : 0;
             },
 
             get nuevoTotal() {
-                return this.alumno.pagados + (this.cantidadValida ? +this.cantidad : 0);
+                return this.alumno.pagados + this.boletosPago;
             },
 
-            ajustar(delta) {
-                this.cantidad = Math.max(1, (parseInt(this.cantidad, 10) || 0) + delta);
+            ajustar(tipo, delta) {
+                this[tipo] = Math.max(0, (parseInt(this[tipo], 10) || 0) + delta);
             },
 
             tomarArchivo(file) {
@@ -224,7 +248,8 @@ llevando al formulario normal. Las vistas viven en PagoAdmin.get_urls().
                 const datos = new FormData();
                 datos.append('csrfmiddlewaretoken', this.$refs.form.querySelector('[name=csrfmiddlewaretoken]').value);
                 datos.append('alumno', this.alumno.id);
-                datos.append('cantidad_boletos', this.cantidad);
+                datos.append('cantidad_boletos', this.adultos);
+                datos.append('cantidad_ninos', this.ninos);
                 datos.append('comprobante', this.archivo, this.archivo.name || 'comprobante.png');
                 try {
                     const r = await fetch(urls.guardar, { method: 'POST', body: datos, headers: { Accept: 'application/json' } });
@@ -304,6 +329,8 @@ llevando al formulario normal. Las vistas viven en PagoAdmin.get_urls().
                                 <span class="pr-big" x-text="alumno.pagados"></span>
                                 <span class="pr-muted" x-text="`boleto${alumno.pagados === 1 ? '' : 's'} pagado${alumno.pagados === 1 ? '' : 's'} · mínimo ${alumno.min}, máximo ${alumno.max}`"></span>
                             </div>
+                            <p class="pr-muted" style="margin-top: 4px;" x-show="alumno.pagados"
+                               x-text="`${alumno.adultos} adulto${alumno.adultos === 1 ? '' : 's'} · ${alumno.ninos} niño${alumno.ninos === 1 ? '' : 's'} · ${pesos(alumno.monto)} pagado`"></p>
                             <div class="pr-bar" aria-hidden="true">
                                 <div :style="`width: ${pct(nuevoTotal, alumno)}%; background: var(--color-primary-300)`"></div>
                                 <div :style="`width: ${pct(alumno.pagados, alumno)}%; background: var(--color-primary-600)`"></div>
@@ -311,15 +338,32 @@ llevando al formulario normal. Las vistas viven en PagoAdmin.get_urls().
                         </div>
 
                         <div>
-                            <label class="pr-label" for="pr-cantidad">Boletos de este pago</label>
-                            <div class="pr-stepper">
-                                <button type="button" class="pr-stepbtn" x-on:click="ajustar(-1)" aria-label="Uno menos"><span class="material-symbols-outlined">remove</span></button>
-                                <input id="pr-cantidad" type="number" min="1" step="1" inputmode="numeric" class="pr-input" x-model="cantidad" x-init="$nextTick(() => $el.select())">
-                                <button type="button" class="pr-stepbtn" x-on:click="ajustar(1)" aria-label="Uno más"><span class="material-symbols-outlined">add</span></button>
+                            <div class="pr-tipos">
+                                <div>
+                                    <label class="pr-label" for="pr-adultos">Adulto <span class="pr-precio" x-text="pesos(precios.adulto)"></span></label>
+                                    <div class="pr-stepper">
+                                        <button type="button" class="pr-stepbtn" x-on:click="ajustar('adultos', -1)" aria-label="Un adulto menos"><span class="material-symbols-outlined">remove</span></button>
+                                        <input id="pr-adultos" type="number" min="0" step="1" inputmode="numeric" class="pr-input" x-model="adultos" x-init="$nextTick(() => $el.select())">
+                                        <button type="button" class="pr-stepbtn" x-on:click="ajustar('adultos', 1)" aria-label="Un adulto más"><span class="material-symbols-outlined">add</span></button>
+                                    </div>
+                                    <template x-for="e in errores.cantidad_boletos || []"><p class="pr-error" x-text="e"></p></template>
+                                </div>
+                                <div>
+                                    <label class="pr-label" for="pr-ninos">Niño <span class="pr-precio" x-text="pesos(precios.nino)"></span></label>
+                                    <div class="pr-stepper">
+                                        <button type="button" class="pr-stepbtn" x-on:click="ajustar('ninos', -1)" aria-label="Un niño menos"><span class="material-symbols-outlined">remove</span></button>
+                                        <input id="pr-ninos" type="number" min="0" step="1" inputmode="numeric" class="pr-input" x-model="ninos">
+                                        <button type="button" class="pr-stepbtn" x-on:click="ajustar('ninos', 1)" aria-label="Un niño más"><span class="material-symbols-outlined">add</span></button>
+                                    </div>
+                                    <template x-for="e in errores.cantidad_ninos || []"><p class="pr-error" x-text="e"></p></template>
+                                </div>
+                            </div>
+                            <div class="pr-total" aria-live="polite">
+                                <span class="pr-muted" x-text="cantidadValida ? `${boletosPago} boleto${boletosPago === 1 ? '' : 's'} en este pago` : 'Indica al menos 1 boleto'"></span>
+                                <span class="pr-total-monto" x-text="pesos(montoPago)"></span>
                             </div>
                             <p class="pr-muted" style="margin-top: 6px;" x-show="cantidadValida" :class="{ 'pr-warn': situacion(nuevoTotal, alumno).aviso }"
                                x-text="`Quedará en ${nuevoTotal}: ${situacion(nuevoTotal, alumno).texto}.`"></p>
-                            <template x-for="e in errores.cantidad_boletos || []"><p class="pr-error" x-text="e"></p></template>
                         </div>
 
                         <div>

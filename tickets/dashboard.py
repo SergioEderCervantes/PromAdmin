@@ -1,7 +1,7 @@
 from django.db.models import Count, Sum
 from django.urls import reverse
 
-from .models import Alumno, Pago
+from .models import PRECIO_ADULTO, PRECIO_NINO, Alumno, Pago, pesos
 
 ESTADOS_DASHBOARD = [
     ('al_corriente', 'Al corriente', '#16a34a'),
@@ -22,7 +22,10 @@ def dashboard_callback(request, context):
     total_alumnos = totales['alumnos']
     minimo = totales['minimo'] or 0
     maximo = totales['maximo'] or 0
-    vendidos = Pago.objects.aggregate(total=Sum('cantidad_boletos'))['total'] or 0
+    pagos = Pago.objects.aggregate(adultos=Sum('cantidad_boletos'), ninos=Sum('cantidad_ninos'))
+    adultos = pagos['adultos'] or 0
+    ninos = pagos['ninos'] or 0
+    vendidos = adultos + ninos
 
     conteo = dict(Alumno.objects.values_list('estado').annotate(n=Count('id')))
     url_alumnos = reverse('admin:tickets_alumno_changelist')
@@ -51,6 +54,9 @@ def dashboard_callback(request, context):
     context.update({
         'boletos': {
             'vendidos': vendidos,
+            'adultos': adultos,
+            'ninos': ninos,
+            'recaudado': pesos(adultos * PRECIO_ADULTO + ninos * PRECIO_NINO),
             'minimo': minimo,
             'maximo': maximo,
             'faltan_minimo': max(minimo - vendidos, 0),

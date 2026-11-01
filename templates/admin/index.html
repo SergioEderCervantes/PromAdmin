@@ -33,6 +33,9 @@
                             {% if boletos.faltan_minimo %}faltan <strong class="font-semibold text-base-900 dark:text-base-100">{{ boletos.faltan_minimo }}</strong> para el mínimo{% else %}mínimo cubierto{% endif %}
                         </span>
                     </div>
+                    <p class="pa-num mt-1 text-sm text-base-500 dark:text-base-400">
+                        {{ boletos.adultos }} adulto{{ boletos.adultos|pluralize }} · {{ boletos.ninos }} niño{{ boletos.ninos|pluralize }} · <strong class="font-semibold text-base-900 dark:text-base-100">{{ boletos.recaudado }}</strong> recaudado
+                    </p>
 
                     <div class="pa-meta" role="img" aria-label="{{ boletos.vendidos }} boletos vendidos de un mínimo de {{ boletos.minimo }} y un máximo de {{ boletos.maximo }}">
                         <div class="pa-meta-etiquetas" aria-hidden="true">
@@ -90,7 +93,7 @@
                 {% for pago in recent_payments %}
                     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-0.5 py-2 text-sm {% if not forloop.last %}border-b border-base-100 dark:border-base-800{% endif %}">
                         <span class="font-medium text-base-900 dark:text-base-100">{{ pago.alumno.nombre }}</span>
-                        <span class="pa-num text-base-500 dark:text-base-400"><span class="font-medium text-base-700 dark:text-base-200">{{ pago.cantidad_boletos }} boleto{{ pago.cantidad_boletos|pluralize }}</span> · {{ pago.fecha_subida|date:"d/m/Y H:i" }}</span>
+                        <span class="pa-num text-base-500 dark:text-base-400"><span class="font-medium text-base-700 dark:text-base-200">{{ pago.desglose }}</span> · {{ pago.monto_texto }} · {{ pago.fecha_subida|date:"d/m/Y H:i" }}</span>
                     </div>
                 {% endfor %}
             </div>

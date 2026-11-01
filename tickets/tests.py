@@ -69,12 +69,15 @@ class DashboardTests(TestCase):
         from tickets.models import Alumno, Pago
         a = Alumno.objects.create(nombre='Luis', invitados_min=4, invitados_max=8, estado='pendiente')
         Alumno.objects.create(nombre='Eva', invitados_min=2, invitados_max=4, estado='al_corriente')
-        Pago.objects.create(alumno=a, comprobante='x', cantidad_boletos=3)
+        Pago.objects.create(alumno=a, comprobante='x', cantidad_boletos=2, cantidad_ninos=1)
         User.objects.create_superuser('root', password='root-pass-123')
         self.client.login(username='root', password='root-pass-123')
         r = self.client.get(reverse('admin:index'))
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.context['boletos']['vendidos'], 3)
+        self.assertEqual(r.context['boletos']['ninos'], 1)
+        self.assertEqual(r.context['boletos']['recaudado'], '$3,450')
+        self.assertContains(r, '2 adultos + 1 niño')
         self.assertEqual(r.context['boletos']['faltan_minimo'], 3)
         self.assertFalse(r.context['boletos']['minimo_cubierto'])
         self.assertEqual(r.context['boletos']['pct_rango'], 50.0)
@@ -99,7 +102,7 @@ class PagoRapidoTests(TestCase):
         from tickets.models import Alumno, Pago
         self.alumno = Alumno.objects.create(nombre='José Pérez', invitados_min=2, invitados_max=5)
         Alumno.objects.create(nombre='Ana', invitados_min=1, invitados_max=3)
-        Pago.objects.create(alumno=self.alumno, comprobante='x', cantidad_boletos=2)
+        Pago.objects.create(alumno=self.alumno, comprobante='x', cantidad_boletos=1, cantidad_ninos=1)
         self.admin = User.objects.create_superuser('root', password='root-pass-123')
         self.client.force_login(self.admin)
 
@@ -112,7 +115,11 @@ class PagoRapidoTests(TestCase):
         self.assertEqual(r.status_code, 200)
         alumnos = {a['nombre']: a for a in r.json()['alumnos']}
         self.assertEqual(alumnos['José Pérez']['pagados'], 2)
+        self.assertEqual(alumnos['José Pérez']['ninos'], 1)
+        self.assertEqual(alumnos['José Pérez']['monto'], 2200)
         self.assertEqual(alumnos['Ana']['pagados'], 0)
+        self.assertEqual(alumnos['Ana']['monto'], 0)
+        self.assertEqual(r.json()['precios'], {'adulto': 1250, 'nino': 950})
         self.assertEqual(alumnos['Ana']['estado_label'], 'Pendiente de Pago')
 
     def test_registra_pago(self):
@@ -122,23 +129,56 @@ class PagoRapidoTests(TestCase):
         subida = CloudinaryResource('pagos_graduacion/recibo', format='png', type='upload', resource_type='image')
         with mock.patch('cloudinary.uploader.upload_resource', return_value=subida) as upload:
             r = self.client.post(reverse('admin:tickets_pago_rapido'), {
-                'alumno': self.alumno.pk, 'cantidad_boletos': 3, 'comprobante': self.imagen(),
+                'alumno': self.alumno.pk, 'cantidad_boletos': 3, 'cantidad_ninos': 2, 'comprobante': self.imagen(),
             })
         self.assertEqual(r.status_code, 200, r.content)
         self.assertTrue(r.json()['ok'])
         upload.assert_called_once()
         self.assertEqual(Pago.objects.filter(alumno=self.alumno).count(), 2)
-        self.assertEqual(Pago.objects.latest('id').cantidad_boletos, 3)
+        pago = Pago.objects.latest('id')
+        self.assertEqual((pago.cantidad_boletos, pago.cantidad_ninos), (3, 2))
+        self.assertEqual(pago.monto, 3 * 1250 + 2 * 950)
+
+    def test_registra_pago_solo_ninos(self):
+        from unittest import mock
+        from cloudinary import CloudinaryResource
+        from tickets.models import Pago
+        subida = CloudinaryResource('pagos_graduacion/recibo', format='png', type='upload', resource_type='image')
+        with mock.patch('cloudinary.uploader.upload_resource', return_value=subida):
+            r = self.client.post(reverse('admin:tickets_pago_rapido'), {
+                'alumno': self.alumno.pk, 'cantidad_boletos': 0, 'cantidad_ninos': 1, 'comprobante': self.imagen(),
+            })
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(Pago.objects.latest('id').monto, 950)
 
     def test_rechaza_datos_invalidos(self):
         from tickets.models import Pago
         r = self.client.post(reverse('admin:tickets_pago_rapido'), {
-            'alumno': self.alumno.pk, 'cantidad_boletos': 0, 'comprobante': self.imagen('a.txt', 'text/plain'),
+            'alumno': self.alumno.pk, 'cantidad_boletos': -1, 'cantidad_ninos': 0, 'comprobante': self.imagen('a.txt', 'text/plain'),
         })
         self.assertEqual(r.status_code, 400)
         self.assertIn('cantidad_boletos', r.json()['errors'])
         self.assertIn('comprobante', r.json()['errors'])
         self.assertEqual(Pago.objects.count(), 1)
+
+    def test_rechaza_pago_sin_boletos(self):
+        from tickets.models import Pago
+        r = self.client.post(reverse('admin:tickets_pago_rapido'), {
+            'alumno': self.alumno.pk, 'cantidad_boletos': 0, 'cantidad_ninos': 0, 'comprobante': self.imagen(),
+        })
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('__all__', r.json()['errors'])
+        self.assertEqual(Pago.objects.count(), 1)
+
+    def test_lista_de_alumnos_muestra_monto(self):
+        r = self.client.get(reverse('admin:tickets_alumno_changelist'))
+        self.assertContains(r, '$2,200')
+        self.assertContains(r, '2 (1 niño)')
+
+    def test_formularios_estandar_incluyen_ninos(self):
+        for url in (reverse('admin:tickets_pago_add'), reverse('admin:tickets_alumno_change', args=[self.alumno.pk])):
+            self.assertContains(self.client.get(url), 'cantidad_ninos')
+        self.assertContains(self.client.get(reverse('admin:tickets_pago_changelist')), '$2,200')
 
     def test_requiere_permiso_de_alta(self):
         staff = User.objects.create_user('lector', password='x', is_staff=True)

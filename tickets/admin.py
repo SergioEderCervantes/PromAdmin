@@ -4,15 +4,26 @@ from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
-from django.db.models import Sum
+from django.db.models import F, Sum
 from django.db.models.functions import Coalesce
 from django.http import JsonResponse
 from django.urls import path
 from django.utils.decorators import method_decorator
-from django.utils.html import format_html 
+from django.utils.html import format_html
 from django.views.decorators.http import require_POST
-from tickets.models import Alumno, Pago, Perfil
-from unfold.admin import ModelAdmin, TabularInline 
+from tickets.models import PRECIO_ADULTO, PRECIO_NINO, Alumno, Pago, Perfil, pesos
+from unfold.admin import ModelAdmin, TabularInline
+
+
+def anotar_boletos(qs):
+    """Agrega a un queryset de Alumno sus boletos pagados (adulto, niño y total) y el monto."""
+    return qs.annotate(
+        adultos=Coalesce(Sum('pagos__cantidad_boletos'), 0),
+        ninos=Coalesce(Sum('pagos__cantidad_ninos'), 0),
+    ).annotate(
+        total_boletos=F('adultos') + F('ninos'),
+        monto_pagado=F('adultos') * PRECIO_ADULTO + F('ninos') * PRECIO_NINO,
+    )
 
 def get_image_html(image_url):
     """Generates an HTML img tag with click-to-zoom functionality."""
@@ -43,7 +54,8 @@ def get_image_html(image_url):
 class PagoInline(TabularInline):
     model = Pago
     extra = 0
-    readonly_fields = ('comprobante_preview',)
+    fields = ('cantidad_boletos', 'cantidad_ninos', 'monto', 'comprobante', 'comprobante_preview')
+    readonly_fields = ('monto', 'comprobante_preview')
 
     def comprobante_preview(self, obj):
         if obj.comprobante:
@@ -51,10 +63,14 @@ class PagoInline(TabularInline):
         return "No Imagen"
     comprobante_preview.short_description = "Vista Previa"
 
-@admin.register(Alumno) 
+    def monto(self, obj):
+        return obj.monto_texto if obj.pk else "-"
+    monto.short_description = "Monto"
+
+@admin.register(Alumno)
 class AlumnoAdmin(ModelAdmin):
     inlines = [PagoInline]
-    list_display = ('nombre', 'estado', 'estado_color', 'invitados_min', 'invitados_max', 'boletos_pagados', 'ultimo_comprobante') 
+    list_display = ('nombre', 'estado', 'estado_color', 'invitados_min', 'invitados_max', 'boletos_pagados', 'monto_pagado', 'ultimo_comprobante')
     list_filter = ('estado',)
     search_fields = ('nombre',)
     ordering = ('nombre',)
@@ -74,16 +90,20 @@ class AlumnoAdmin(ModelAdmin):
         return super().changelist_view(request, extra_context)
     
     def get_queryset(self, request):
-        qs = super().get_queryset(request)
-        qs = qs.annotate(total_boletos=Sum('pagos__cantidad_boletos'))
-        return qs
+        return anotar_boletos(super().get_queryset(request))
 
     def boletos_pagados(self, obj):
-        total_boletos = obj.pagos.aggregate(Sum('cantidad_boletos'))['cantidad_boletos__sum'] or 0
-        return total_boletos
-    
+        if obj.ninos:
+            return f'{obj.total_boletos} ({obj.ninos} niño{"s" if obj.ninos != 1 else ""})'
+        return obj.total_boletos
+
     boletos_pagados.short_description = "Boletos Pagados"
     boletos_pagados.admin_order_field = 'total_boletos'
+
+    def monto_pagado(self, obj):
+        return pesos(obj.monto_pagado)
+    monto_pagado.short_description = "Monto Pagado"
+    monto_pagado.admin_order_field = 'monto_pagado'
 
     def estado_color(self, obj):
         colors = {
@@ -109,16 +129,21 @@ class AlumnoAdmin(ModelAdmin):
 
 @admin.register(Pago)
 class PagoAdmin(ModelAdmin):
-    list_display = ('alumno', 'cantidad_boletos', 'fecha_subida', 'comprobante_preview')
+    list_display = ('alumno', 'cantidad_boletos', 'cantidad_ninos', 'monto', 'fecha_subida', 'comprobante_preview')
     list_filter = ('alumno__nombre',)
-    readonly_fields = ('comprobante_preview',)
+    fields = ('alumno', 'cantidad_boletos', 'cantidad_ninos', 'monto', 'comprobante', 'comprobante_preview')
+    readonly_fields = ('monto', 'comprobante_preview')
 
     def comprobante_preview(self, obj):
         if obj.comprobante:
             return get_image_html(obj.comprobante.url)
         return "No Imagen"
-    
+
     comprobante_preview.short_description = "Comprobante"
+
+    def monto(self, obj):
+        return obj.monto_texto if obj.pk else "-"
+    monto.short_description = "Monto"
 
     # Registro rápido de pagos: el modal de templates/admin/tickets/pago/_pago_rapido.html
     # usa estas dos vistas en lugar del formulario estándar de alta.
@@ -134,22 +159,28 @@ class PagoAdmin(ModelAdmin):
             raise PermissionDenied
         estados = dict(Alumno.ESTADOS)
         alumnos = (
-            Alumno.objects.annotate(pagados=Coalesce(Sum('pagos__cantidad_boletos'), 0))
+            anotar_boletos(Alumno.objects.all())
             .order_by('nombre')
-            .values('id', 'nombre', 'invitados_min', 'invitados_max', 'estado', 'pagados')
+            .values('id', 'nombre', 'invitados_min', 'invitados_max', 'estado', 'adultos', 'ninos', 'total_boletos', 'monto_pagado')
         )
-        return JsonResponse({'alumnos': [
-            {
-                'id': a['id'],
-                'nombre': a['nombre'],
-                'min': a['invitados_min'],
-                'max': a['invitados_max'],
-                'pagados': a['pagados'],
-                'estado': a['estado'],
-                'estado_label': estados.get(a['estado'], a['estado']),
-            }
-            for a in alumnos
-        ]})
+        return JsonResponse({
+            'precios': {'adulto': PRECIO_ADULTO, 'nino': PRECIO_NINO},
+            'alumnos': [
+                {
+                    'id': a['id'],
+                    'nombre': a['nombre'],
+                    'min': a['invitados_min'],
+                    'max': a['invitados_max'],
+                    'pagados': a['total_boletos'],
+                    'adultos': a['adultos'],
+                    'ninos': a['ninos'],
+                    'monto': a['monto_pagado'],
+                    'estado': a['estado'],
+                    'estado_label': estados.get(a['estado'], a['estado']),
+                }
+                for a in alumnos
+            ],
+        })
 
     @method_decorator(require_POST)
     def pago_rapido(self, request):
@@ -160,21 +191,14 @@ class PagoAdmin(ModelAdmin):
             return JsonResponse({'errors': {campo: [str(e) for e in errores] for campo, errores in form.errors.items()}}, status=400)
         pago = form.save()
         self.log_addition(request, pago, [{'added': {}}])
-        n = pago.cantidad_boletos
-        messages.success(request, f'Pago de {n} boleto{"s" if n != 1 else ""} registrado para {pago.alumno.nombre}.')
+        messages.success(request, f'Pago de {pago.desglose} ({pago.monto_texto}) registrado para {pago.alumno.nombre}.')
         return JsonResponse({'ok': True})
 
 
 class PagoRapidoForm(forms.ModelForm):
     class Meta:
         model = Pago
-        fields = ('alumno', 'cantidad_boletos', 'comprobante')
-
-    def clean_cantidad_boletos(self):
-        cantidad = self.cleaned_data['cantidad_boletos']
-        if cantidad < 1:
-            raise forms.ValidationError('Debe ser al menos 1 boleto.')
-        return cantidad
+        fields = ('alumno', 'cantidad_boletos', 'cantidad_ninos', 'comprobante')
 
     def clean_comprobante(self):
         comprobante = self.cleaned_data['comprobante']
